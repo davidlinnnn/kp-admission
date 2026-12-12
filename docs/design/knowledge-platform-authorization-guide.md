@@ -1,15 +1,17 @@
-# Knowledge Platform 授權指南：架構、情境流程與 authz API
+# Knowledge Platform 授權指南：設計、架構與情境流程
 
-**狀態：** 2026-11-14 起是 authz API 的現行契約，決策改變時更新本文。決策的經過與理由在[授權設計](knowledge-platform-authorization.md)，本文只寫現在的結果。實作票：[#204](https://github.com/davidlinnnn/data-ingestion/issues/204)（平台 API 補強）、[#114](https://github.com/davidlinnnn/data-ingestion/issues/114)（Resource 登記）、[#205](https://github.com/davidlinnnn/data-ingestion/issues/205)（改綁）、[#127](https://github.com/davidlinnnn/data-ingestion/issues/127)（讀取端 SDK）、[#86](https://github.com/davidlinnnn/data-ingestion/issues/86)（GAM）、[#115](https://github.com/davidlinnnn/data-ingestion/issues/115)（平台內建授權）。
+**狀態：** 授權的設計文件，讀者是平台團隊與要了解設計的人：目的、設計、架構、情境流程、部署與維運。決策改變時更新本文。讀取端呼叫 authz API 的方式與 authz API 的契約（原本的 §4.1 到 §4.6 與 §5）在 2026-12-12 搬到 [authz API 文件](../api/authz-api.md)（#570），2026-11-14 起的契約內容不變；Resource 登記 API（§4.7）的現行契約仍在本文。決策的經過與理由在[授權設計](knowledge-platform-authorization.md)，本文只寫現在的結果。實作票：[#204](https://github.com/davidlinnnn/data-ingestion/issues/204)（平台 API 補強）、[#114](https://github.com/davidlinnnn/data-ingestion/issues/114)（Resource 登記）、[#205](https://github.com/davidlinnnn/data-ingestion/issues/205)（改綁）、[#127](https://github.com/davidlinnnn/data-ingestion/issues/127)（讀取端 SDK）、[#86](https://github.com/davidlinnnn/data-ingestion/issues/86)（GAM）、[#115](https://github.com/davidlinnnn/data-ingestion/issues/115)（平台內建授權）。
 
-本文說明三件事：平台怎麼決定「誰能放文件、誰能讀文件」；交文件、問答、看 Wiki 頁面時，各方各自要做什麼；authz API 的規格。
+本文說明三件事：平台怎麼決定「誰能放文件、誰能讀文件」；交文件、問答、看 Wiki 頁面時，各方各自要做什麼；authz API 的規格（在 [authz API 文件](../api/authz-api.md)）。
 
 | 你是 | 先讀 |
 |---|---|
 | 主管 | §1、§2 |
 | Source 的開發者（把文件交給平台的系統，例如 KM） | §2、§3.1、§3.2、§4.7 |
-| 讀取端的開發與維運（Retrieval、LLM-Wiki、MCP） | §2、§3.3 到 §3.7、§4、§5、§6 |
-| 平台維運 | §6、§7 |
+| 讀取端的開發與維運（Retrieval、LLM-Wiki、MCP） | [authz API 文件](../api/authz-api.md)；設計見 §2、§3.3 到 §3.7、§6.1 |
+| 平台維運 | §6.1、部署文件第 4 節、§7 |
+
+「部署文件」是 `knowledge-platform-chart` 的 `docs/operations/knowledge-platform-deployment.md`，給把平台部署起來的人；本文原本的 §6.2 到 §6.6 在 2026-12-12 搬到它的第 4.1 到 4.5 節（#573），標題留在原處指向它。
 
 本文用到的名詞（完整定義在 `CONTEXT.md`）：
 
@@ -439,190 +441,31 @@ sequenceDiagram
 
 ## 4. API 規格
 
-本節是 authz API 的契約，機器可讀的版本在服務的 `/openapi.json`。
+authz API 的契約（§4.1 到 §4.6）在 2026-12-12 搬到 [authz API 文件](../api/authz-api.md#4-api-規格)，節號不變（#570）。本節留下 Source 這一側的 API（§4.7）與 process 內的介面（§4.8）。
 
 ### 4.1 通則
 
-| 項目 | 規定 |
-|---|---|
-| 路徑 | `/authz/v1`，不對外開放（§6.1） |
-| 驗證 | `Authorization: Bearer` 加讀取端憑證。沒帶或沒登錄回 `401`，在讀取 body 之前就判斷 |
-| 格式 | `Content-Type: application/json`，欄位用 snake_case，時間用 RFC 3339 UTC |
-| 追蹤 | request 可以帶 `traceparent`（W3C Trace Context），不強制。每個回應都帶 `X-Trace-Id` |
-| 錯誤 | AIP-193 格式，見 §4.4 |
-| 不認得的欄位 | 忽略。回應會原樣帶回主體、動作等欄位，可以用來確認欄位沒有拼錯 |
-| 安全重試 | 兩個操作都不改變任何狀態，可以重複呼叫 |
+搬到 [authz API 文件 §4.1](../api/authz-api.md#41-通則)。
 
 ### 4.2 `POST /authz/v1/check`
 
-問一個主體能不能對一個 Resource 做一個動作。
-
-Request：
-
-| 欄位 | 必填 | 值 | 說明 |
-|---|---|---|---|
-| `subject.type` | 是 | `user`、`client`、`source` | 誰要做這個動作。讀取端替使用者查詢時用 `user` |
-| `subject.id` | 是 | 字串 | `user`：身分驗證元件從 tSSO token 解出的帳號 id。`client`、`source`：平台登錄的 id |
-| `actor` | 請求經由 agent 應用時必填 | `{"type": "client", "id": …}` | 代替使用者發出請求的 agent 應用。目前只記錄，不影響結果，id 由 agent 應用自己提供、沒有經過驗證。之後的委派規則會用到它，所以現在就要帶 |
-| `action` | 是 | `read`、`place`、`manage` | 讀取端用 `read` |
-| `resource.type` | 是 | `resource` | 固定值 |
-| `resource.id` | 是 | 字串 | Resource 的完整識別碼，見 §4.6 |
-
-Response `200`：
-
-| 欄位 | 說明 | 讀取端怎麼用 |
-|---|---|---|
-| `outcome` | `allow` 或 `deny` | 唯一用來決定給不給的欄位：等於 `allow` 才給 |
-| `decision_id` | 這次判定的編號，`dec_…` | 記進自己的紀錄，回報問題時引用 |
-| `evaluated_at`、`valid_until` | 判定的時間與有效期限。目前兩者相等 | 相等代表不能重用，每次都要重新問 |
-| `decided_by` | 做出判定的授權來源與版本 | 只記錄，不解析內容 |
-| `subject`、`actor`、`action`、`resource` | 原樣帶回 request | 確認送出的欄位都被認得 |
-| `actor_verified` | `actor` 的身分有沒有經過驗證。目前一律是 `false` | 只記錄 |
-| `trace_id` | 和 `X-Trace-Id` 相同 | 寫進 log |
-| `reason` | 只在 `deny` 時出現：`resource_not_found` 或 `no_relation` | 只給維運看，絕對不要回給使用者 |
-
-不適用的欄位不會出現，不會是 `null`。
-
-```http
-POST /authz/v1/check
-Authorization: Bearer <讀取端憑證>
-Content-Type: application/json
-traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-
-{ "subject":  {"type": "user", "id": "alice"},
-  "actor":    {"type": "client", "id": "research-agent"},
-  "action":   "read",
-  "resource": {"type": "resource", "id": "km/hr-all"} }
-```
-
-```http
-HTTP/1.1 200 OK
-X-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736
-
-{ "decision_id": "dec_7f3a…", "outcome": "allow",
-  "evaluated_at": "2026-11-14T10:02:00.120Z",
-  "valid_until":  "2026-11-14T10:02:00.120Z",
-  "decided_by": "allow-all/model-1",
-  "subject":  {"type": "user", "id": "alice"},
-  "actor":    {"type": "client", "id": "research-agent"},
-  "actor_verified": false,
-  "action":   "read",
-  "resource": {"type": "resource", "id": "km/hr-all"},
-  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736" }
-```
+搬到 [authz API 文件 §4.2](../api/authz-api.md#42-post-authzv1check)。
 
 ### 4.3 `POST /authz/v1/list_resources`
 
-問一個主體能對哪些 Resource 做一個動作。搜尋與列表用它來限定範圍。
-
-Request：`subject`、`actor`、`action` 和 `check` 相同，另有：
-
-| 欄位 | 必填 | 說明 |
-|---|---|---|
-| `cursor` | 否 | 上一頁回應的 `next_cursor`。第一頁不帶 |
-
-Response `200`：
-
-| 欄位 | 說明 |
-|---|---|
-| `resource_ids` | 這一頁的 Resource 完整識別碼。一頁可以是空的。所有頁都是空的，代表一個都不能讀，這是正常結果 |
-| `next_cursor` | 還有下一頁時才出現 |
-| `decision_id`、`evaluated_at`、`valid_until`、`decided_by`、`subject`、`actor`、`actor_verified`、`action`、`trace_id` | 意義和 `check` 相同 |
-
-回應沒有 `outcome`：清單本身就是答案。
-
-分頁規則：
-
-- **一頁可以少於上限，甚至是空的。** 只有回應裡沒有 `next_cursor` 才代表結束。
-- **cursor 不透明。** 不要自己組，不要解析。它只在主體、動作、`actor` 都和上一次相同時有效，而且可能過期。
-- **授權來源無法使用某個 cursor 時回 `400`**，呼叫方從第一頁重新開始。`400` 不分原因，所以帶著 cursor 的呼叫收到 `400` 時，先從第一頁重來一次，仍然是 `400` 才當成 request 有錯。
-- **全放行不檢查 cursor**：任何字串它都接受。所以對 pilot 做測試，證明不了讀取端有遵守上面兩條。
-- **所有頁合起來，就是 `check` 會放行的全部 Resource**，包含經由授權來源內部的群組或階層得到的權限。
-- **各頁之間不保證是同一個時間點的結果。** 分頁期間新增或移除的權限，可能出現也可能不出現。
-
-```http
-POST /authz/v1/list_resources
-Authorization: Bearer <讀取端憑證>
-Content-Type: application/json
-
-{ "subject": {"type": "user", "id": "alice"},
-  "actor":   {"type": "client", "id": "research-agent"},
-  "action":  "read" }
-```
-
-```http
-HTTP/1.1 200 OK
-X-Trace-Id: 7d3c1e0a9b2f4c5d8e6f7a1b2c3d4e5f
-
-{ "resource_ids": ["km/hr-all", "km/eng-handbook"],
-  "decision_id": "dec_81c0…",
-  "evaluated_at": "2026-11-14T10:02:00.130Z",
-  "valid_until":  "2026-11-14T10:02:00.130Z",
-  "decided_by": "allow-all/model-1",
-  "subject": {"type": "user", "id": "alice"},
-  "actor":   {"type": "client", "id": "research-agent"},
-  "actor_verified": false,
-  "action":  "read",
-  "trace_id": "7d3c1e0a9b2f4c5d8e6f7a1b2c3d4e5f" }
-```
+搬到 [authz API 文件 §4.3](../api/authz-api.md#43-post-authzv1list_resources)。
 
 ### 4.4 狀態碼與錯誤
 
-| 狀態碼 | 意思 | 呼叫方要做的 |
-|---|---|---|
-| `200` | 有判定結果 | `check` 看 `outcome`；`list_resources` 使用清單 |
-| `400 INVALID_ARGUMENT` | body 不是這個操作的 JSON、cursor 無法使用，或查詢參數含 U+0000 | 帶著 cursor 的呼叫先從第一頁重來一次；其他情況修正 request |
-| `401 UNAUTHENTICATED` | 沒帶讀取端憑證，或憑證沒登錄 | 檢查設定 |
-| `503 UNAVAILABLE` | 無法做出判定：授權來源或資料庫失敗、逾時 | 不給內容。可以重試一次 |
-
-錯誤的格式：
-
-```json
-{
-  "error": {
-    "code": 503,
-    "status": "UNAVAILABLE",
-    "message": "No decision could be made.",
-    "details": [
-      { "@type": "type.googleapis.com/google.rpc.ErrorInfo",
-        "reason": "UNAVAILABLE", "domain": "authz.knowledge-platform" }
-    ]
-  },
-  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
-}
-```
-
-`503` 的回應沒有 `decision_id`，因為沒有做出判定；讀取端記下 `trace_id`。
-
-`404`、`405`、`500` 目前不是這個格式。呼叫方不需要分辨：`200` 以外一律當成沒有判定。
+搬到 [authz API 文件 §4.4](../api/authz-api.md#44-狀態碼與錯誤)。
 
 ### 4.5 判定的語意
 
-| 情況 | 結果 |
-|---|---|
-| Resource 有登記，主體有權限（pilot：任何主體） | `allow` |
-| Resource 有登記，主體沒有權限 | `deny`，`reason` 是 `no_relation` |
-| Resource 沒有登記 | `deny`，`reason` 是 `resource_not_found` |
-| 授權來源回報「只在某個條件下才有權限」，而平台無法評估該條件 | `check` 是 `deny`；`list_resources` 不列入 |
-| 查詢失敗，或超過 500 ms | 無法判定，`503` |
-
-| 項目 | 數值或規則 |
-|---|---|
-| 判定的時間上限 | 500 ms，超過就是無法判定 |
-| `list_resources` 每頁上限 | 1000 筆 |
-| 判定的重用 | 不可重用（`valid_until` 等於 `evaluated_at`） |
-| 時效，pilot 與平台內建 | 判定反映呼叫之前已經完成的所有權限變更 |
-| 時效，GAM | 判定反映「延遲上限」之前完成的權限變更。上限待 #86 確認、#56 接受 |
-| tenant | 一套部署就是一個 tenant，判定不看 tenant |
+搬到 [authz API 文件 §4.5](../api/authz-api.md#45-判定的語意)。
 
 ### 4.6 Resource 的識別碼
 
-- Source 在自己的呼叫裡只寫 key（`hr-all`），因為 Source 由憑證決定。
-- 其他地方用完整識別碼，它同時帶 Source 與 key：authz API 的 `resource.id`、`list_resources` 的結果、文件的綁定、讀取端索引裡的副本。
-- 完整識別碼的編碼（#114）：Source 的 id 做百分比編碼（所以不含 `/`），接 `/`，再接原樣的 key。`km` 與 `hr-all` 得到 `km/hr-all`；key 本身可以含 `/`，從第一個 `/` 拆開就能拆回 Source 與 key。組成與拆解的函式是 [`kp_admission.resources`](../../src/kp_admission/resources.py) 的 `resource_id()` 與 `source_and_key()`，平台內的程式（#96、#205）用它們，不要自己拼字串。
-- 完整識別碼不帶 tenant：一套部署就是一個 tenant（§4.5）。長度上限是 key 的 200 個字元，加上編碼後的 Source id 與一個 `/`。
-- 寫入文件綁定的交易（#96 的 finalize、#205 的改綁）要先鎖住那筆 Resource 紀錄，找不到就是 `RESOURCE_NOT_FOUND`。刪除 Resource 時也鎖同一筆紀錄再檢查文件，所以兩者不會交錯：綁定不會留在已刪除的 Resource 上，`409 RESOURCE_NOT_EMPTY` 也不會漏掉並行的綁定。
-- 讀取端一律把完整識別碼當成不透明字串：原樣保存、原樣比對，不要拆解。
+搬到 [authz API 文件 §4.6](../api/authz-api.md#46-resource-的識別碼)。
 
 ### 4.7 Source 這一側的 API（#114）
 
@@ -670,41 +513,7 @@ admission 和 authz API 在同一個 process，直接呼叫[授權介面](../../
 
 ## 5. 讀取端接入指南
 
-讀取端必須做到下列各項。SDK（#127）會把它們包起來；不用 SDK 的讀取端照 HTTP 契約自己實作。
-
-2026-12-03：之後預計在讀取端前面加一層 serving gateway，方向見 §1。它建好之前，本節不變。
-
-1. **驗證使用者。** 把 tSSO token 交給身分驗證元件，用解出的帳號 id 當 `subject.id`。不接受呼叫方在參數裡宣稱的使用者 id。
-2. **單一文件（搜尋命中、引用的段落）。** 對這份文件所屬的 Resource 呼叫 `check`，`outcome` 等於 `allow` 才給。所屬的 Resource 用讀取端自己記錄的值，由第 5 點維持。
-3. **Wiki 頁面。** 對頁面所屬的 Resource 呼叫 `check`，`allow` 才給。
-4. **搜尋與列表。** 呼叫 `list_resources` 讀完所有頁，只在清單內搜尋。
-5. **照平台交來的移除與寫入清理（規格 §7.4）。** 文件被刪除或撤回：移除索引裡的內容，重建或移除用到它的頁面。文件改綁：舊 Resource 之下移除，新 Resource 之下寫入，重建受影響的頁面。寫進自己的儲存之前先向平台確認，寫完回報（SDK 的 client 是 #413）。在清理時限內完成（§3.6）。查詢當下不用向平台確認文件現況。
-6. **`200` 以外一律不給內容。** 包含 `503`、其他狀態碼、連線錯誤、逾時。可以重試一次；列表的重試從第一頁重來。
-7. **拒絕和不存在要長得一樣。** `reason` 只寫進自己的 log，不回給使用者。無法判定時的錯誤會透露內容存在，這是接受的殘餘（§3.4）。
-8. **不重用判定。** 結果不跨使用者快取。同一個使用者的快取結果，再次送出前也要重新判定；快取和索引一樣要照第 5 點清理。
-9. **請求經由 agent 應用時，帶上 `actor`。**
-10. **留下紀錄。** `200` 的回應記下 `decision_id` 與 `trace_id`；`503` 沒有 `decision_id`，記下 `trace_id`。平台不保存 `allow` 與 `deny` 的逐筆紀錄，查問題時靠讀取端自己的紀錄，用 `trace_id` 和平台的 log 對照。
-11. **轉發追蹤用的 header。** 把收到的 `traceparent` 與 `x-request-id` 帶到對 authz API 的呼叫上。
-12. **逾時設定。** 建議讀取端對 authz API 的逾時設為 1 秒左右，比平台的 500 ms 長，這樣收到的會是平台的 `503`，而不是自己先逾時。這是建議值，不是契約。
-13. **測試。** 至少涵蓋：`deny`、`503`、空清單、後面還有下一頁的空頁、多頁清單。測試用的 fake 能分頁（#204），用它證明只讀第一頁會漏資料。
-
-讀完所有頁的寫法：
-
-```python
-ids, cursor = [], None
-while True:
-    body = {"subject": user, "actor": client, "action": "read"}
-    if cursor:
-        body["cursor"] = cursor
-    response = post("/authz/v1/list_resources", json=body)
-    if response.status_code != 200:
-        raise NoDecision  # 不給內容；要重試的話，整個迴圈從第一頁重來
-    page = response.json()
-    ids += page["resource_ids"]
-    cursor = page.get("next_cursor")
-    if not cursor:
-        break
-```
+搬到 [authz API 文件 §5](../api/authz-api.md#5-讀取端接入指南)，各點的編號不變（#570）。
 
 ## 6. 部署與維運
 
@@ -717,64 +526,23 @@ while True:
 
 ### 6.2 設定
 
-名稱是暫定的，由 #78 定案。
-
-| 設定 | 內容 |
-|---|---|
-| `KP_ADMISSION_DATABASE_URL` | Admission DB 的連線字串。沒有設定時，程式直接結束（exit code 2） |
-| `KP_AUTHZ_PROVIDER` | 授權來源。目前只有 `allow-all` |
-| `KP_DEPLOYMENT` | 必須是 `pilot`，`allow-all` 才能啟動 |
-| `KP_AUTHZ_PEP_CREDENTIALS` | JSON 物件：key 是讀取端憑證的 SHA-256，value 是讀取端的名稱。只放 digest，不放憑證本身。一個讀取端放兩筆就能重疊輪替。改了之後要重啟 pod |
-| `KP_CREDENTIALS` | JSON 物件：key 是憑證的 SHA-256，value 是 Source 憑證 `{"credential_id", "tenant_id", "source_id", "scopes"}`（`scopes` 至少一個：`submit`、`manage_relations`、`read`；`read` 讀這個 Source 自己文件的 Canonical 內容與單一文件的紀錄、狀態，pilot 由 `/v1/` 的這些路由自己當 PEP，#472、#492），或 client 憑證 `{"credential_id", "client_id", "delegate"}`。`delegate` 預設 `false`，在 v1 沒有作用。`tenant_id` 是這套部署唯一的 tenant，所有 Source 憑證都要相同；`credential_id` 不能重複，變更紀錄與 log 用它識別憑證。同一個 Source 放多筆就能重疊輪替，拿掉一筆就撤銷。格式不對、tenant 不只一個或 `credential_id` 重複時程式直接結束（exit code 2）。改了之後要重啟 pod（#114） |
-| `KP_ADMISSION_API_PORT` | 預設 8080 |
-
-`KP_CREDENTIALS` 的例子，一個 Source 憑證與一個 client 憑證：
-
-```json
-{
-  "<km 憑證的 SHA-256>": {"credential_id": "km-1", "tenant_id": "t1", "source_id": "km",
-                          "scopes": ["submit", "manage_relations"]},
-  "<agent 憑證的 SHA-256>": {"credential_id": "agent-1", "client_id": "research-agent",
-                             "delegate": true}
-}
-```
-
-`KP_AUTHZ_PEP_CREDENTIALS` 與 `KP_CREDENTIALS` 都要注意三件事：
-
-- digest 是 64 個小寫的十六進位字元，計算時憑證不含結尾的換行：`printf '%s' "$TOKEN" | sha256sum`。
-- 預設值是 `{}`，也就是沒有任何呼叫方能呼叫。
-- 程式不檢查 digest 的格式。寫錯時 `api` 照常啟動，用那個憑證的每個呼叫都得到 `401`。
+搬到部署文件第 4.1 節：`knowledge-platform-chart` 的 `docs/operations/knowledge-platform-deployment.md`（#573）。
 
 ### 6.3 健康檢查、metrics 與 log（#204）
 
-| 項目 | 內容 |
-|---|---|
-| 健康檢查 | `GET /healthz`，不需憑證、不碰資料庫。liveness 與 readiness 都用 HTTP probe 打它。pod 帶 sidecar 時，TCP probe 只要 sidecar 活著就會通過，不能用。路徑是暫定的，#78 可以調整 |
-| metrics | 判定次數，依操作、結果（`allow`、`deny`、`unavailable`）、讀取端區分；判定耗時的 histogram。`/v1/` 與 `/read/v1/` 的呼叫次數 `kp_api_calls_total`，依操作（route 的名稱，例如 `register_resource`、`list_resources_of_source`、`get_resource`、`delete_resource`）與狀態碼區分。用 `--metrics-port` 開啟。`401` 不算判定，也不算進 `/v1/` 的次數 |
-| log | JSON，寫到 stderr。每一行帶 `trace_id`；`/v1/` 的呼叫再帶 `source_id`（或 `client_id`）與 `credential_id`。無法判定時另外記 `decision_id`、操作、讀取端名稱、例外的型別。`allow` 與 `deny` 沒有逐筆的 log，Source 讀 Canonical 內容的判定，與只有 `read` 的 credential 查單一文件紀錄、狀態的判定除外（§1，#472、#492）；判定次數也不含那些判定。每個 HTTP 呼叫有一行 uvicorn 的 access log，帶 method、路徑（含 key）與狀態碼。log 不含憑證，也不含使用者帳號 |
+搬到部署文件第 4.2 節：`knowledge-platform-chart` 的 `docs/operations/knowledge-platform-deployment.md`（#573）。
 
 ### 6.4 要看什麼
 
-| 訊號 | 代表什麼 |
-|---|---|
-| `503` 或 `unavailable` 的比例上升 | 資料庫或授權來源有問題。這時所有讀取端都不給內容 |
-| `401` 出現 | 某個讀取端的憑證設定錯誤。從 service mesh 的狀態碼統計或 `api` 的 warning log 看 |
-| `deny` 的比例突然改變 | 權限被大量調整，或 Resource 沒有登記 |
-| 判定耗時接近 500 ms | 快要開始出現無法判定。量測值：全放行在單機、32 個同時呼叫下，最慢的 p99 是 22 ms（[量測紀錄](../validation/113/README.md)） |
+搬到部署文件第 4.3 節：`knowledge-platform-chart` 的 `docs/operations/knowledge-platform-deployment.md`（#573）。
 
 ### 6.5 部署替換
 
-部署替換期間，讀取端可能短暫收到無法判定。要把這段時間縮到最短，需要 `preStop` 延遲、逐一替換，以及 service mesh 對 `503` 的重試設定。這些要求已經交給 #78（[交接](https://github.com/davidlinnnn/data-ingestion/issues/78#issuecomment-6875922904)）。
+搬到部署文件第 4.4 節：`knowledge-platform-chart` 的 `docs/operations/knowledge-platform-deployment.md`（#573）。
 
 ### 6.6 追查一次請求
 
-兩邊對得上的鍵是 `trace_id`。
-
-1. 使用者或讀取端回報問題時，取得那次回應的 `X-Trace-Id`，或讀取端紀錄裡的 `trace_id`。
-2. 用它在平台的 log 找到那次呼叫。無法判定的呼叫有一行紀錄，帶讀取端名稱與例外的型別。`allow` 與 `deny` 在平台沒有逐筆紀錄，只有 metrics；Source 讀 Canonical 內容的判定例外，每次一行 log（§1）。
-3. 用同一個 `trace_id` 在讀取端自己的紀錄找到對應的使用者與內容。`200` 的回應還可以用 `decision_id` 對照。
-
-`trace_id` 和 `request_id`（`req_…`）不同：前者識別一次呼叫鏈，後者是平台受理的一件文件處理工作。定義在 admission 規格 §4。
+搬到部署文件第 4.5 節：`knowledge-platform-chart` 的 `docs/operations/knowledge-platform-deployment.md`（#573）。
 
 ## 7. 實作狀態（2026-11-18）
 
@@ -808,7 +576,7 @@ while True:
 | 清理時限的數值，以及超過時限時怎麼處理 | §3.3、§3.4、§3.6 | #56 |
 | 第一個 Source 的 space 裡有沒有單頁的權限 | 有的話，Source 要把受限的頁面放進另一個 Resource（§3.2） | 接入第一個 Source 時確認 |
 | 第一個 Source 的 key 格式 | §4.7 的長度上限（目前 200 字元） | 接入第一個 Source 時確認 |
-| 入口的 gateway 是否保留 `traceparent` 與 `x-request-id` | §6.6 能不能從使用者一路對到平台 | #78 |
+| 入口的 gateway 是否保留 `traceparent` 與 `x-request-id` | 部署文件第 4.5 節能不能從使用者一路對到平台 | #78 |
 
 ## 參考
 
