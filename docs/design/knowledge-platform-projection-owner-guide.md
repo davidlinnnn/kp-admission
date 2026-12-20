@@ -1182,9 +1182,9 @@ changes neither whether nor when a field is present」。
 
 | 組 | 欄位 | 什麼時候讀 |
 |---|---|---|
-| 本文（Body） | `schema`；區塊的 `ref`、`kind`、`markdown`；enrichment 的 `method_ref.id`、`item_id`、`target_refs`、`content`、`status` | 一定要讀。內文的 Markdown 是各區塊的 `markdown` 用空行接起來（內容規格 §3.2）。表格與圖片看 `ref` 的集合（`#/tables/…`、`#/pictures/…`）判斷，不看 `kind`。`method_ref.id` 是產生這筆 enrichment 的方法（`paper-pdf@1`：`picture-ocr`、`picture-interpretation`、`formula`、`code`、`table-status`、`document-summary`），Picture Interpretation 再看 `item_id` 的結尾分辨是哪個輸出欄位；`target_refs` 是它講的區塊；表格的 `status` 決定能不能用表格的值（內容規格 §3.3；帶 `grid` 的表格沒有狀態） |
+| 本文（Body） | `schema`；區塊的 `ref`、`kind`、`markdown`；enrichment 的 `method_ref.id`、`item_id`、`target_refs`、`content`、`status` | 一定要讀。內文的 Markdown 是各區塊的 `markdown` 用空行接起來（內容規格 §3.2）。表格與圖片看 `ref` 的集合（`#/tables/…`、`#/pictures/…`）判斷，不看 `kind`。`method_ref.id` 是產生這筆 enrichment 的方法（`paper-pdf@1`：`picture-ocr`、`picture-interpretation`、`formula`、`code`、`table-status`、`document-summary`；`markdown@1`：`picture-ocr`、`document-summary`，它的 Picture Interpretation 是 `standalone-picture-interpretation`），Picture Interpretation 再看 `item_id` 的結尾分辨是哪個輸出欄位；`target_refs` 是它講的區塊；表格的 `status` 決定能不能用表格的值（內容規格 §3.3；帶 `grid` 的表格沒有狀態） |
 | 引用與顯示（Citing and showing） | `revision.canonical_revision_id` 與 `revision.source_revision_id`；區塊的 `locators`；`pages`；圖片的 `image`；`artifacts` | 要從外部指名一個區塊、說明內容出自哪個 Source Revision、指回區塊在來源裡的位置，或顯示頁、圖片時（內容規格 §4） |
-| 特定格式或用途（By format or use） | 區塊的 `text`、`role_uncertain`、`parent`、`grid`、`native_text`、`alt`、`title`、`source_target`；enrichment 的 `origin` 與 `method_ref.version`；`omitted`；`limitations` | 用途需要時才讀：不含 Markdown 語法的文字，以及不在任何 `markdown` 裡的來源文字（*PPTX* 的講者備註、圖片裡的文字 `native_text`）；`kind` 可不可信；巢狀關係（*Markdown*、*PPTX*）；來源自己的表格儲存格；圖片的替代文字與標題、沒有擷取的圖片的目標（*Markdown*）；enrichment 是重建原文還是解讀，也標記模型讀出的文字（*PPTX*）；要解析某個方法的 `content` 時看它的版本（內容規格 §7）；來源有而內容沒有交付的部分（內容規格 §3.4）；這份文件的事實；Processing Profile 版本的方法可能出錯的地方不在內容裡，在內容規格 §3.5 的表 |
+| 特定格式或用途（By format or use） | 區塊的 `text`、`role_uncertain`、`parent`、`grid`、`native_text`、`alt`、`title`、`source_target`；enrichment 的 `origin` 與 `method_ref.version`；`omitted`；`limitations` | 用途需要時才讀：不含 Markdown 語法的文字，以及不在任何 `markdown` 裡的來源文字（*PPTX* 的講者備註、圖片裡的文字 `native_text`）；`role_uncertain` 為 `true` 時區塊的 `kind` 不可信（PDF：解析器把文字留空，只好取來源的原始字元；*PPTX*：種類是模型給的），方法可能標錯的種類則在內容規格 §3.5；巢狀關係（*Markdown*、*PPTX*）；來源自己的表格儲存格；圖片的替代文字與標題、沒有擷取的圖片的目標（*Markdown*）；enrichment 是重建原文還是解讀，也標記模型讀出的文字（*PPTX*）；要解析某個方法的 `content` 時看它的版本（內容規格 §7）；來源有而內容沒有交付的部分（內容規格 §3.4）；這份文件的事實；Processing Profile 版本的方法可能出錯的地方不在內容裡，在內容規格 §3.5 的表 |
 | 追查紀錄（Tracing） | `revision` 的其餘欄位；`source_files`；`processing`；enrichment 的 `scope`、`status_reason` | 追查內容怎麼產生時才讀：「No rule of this document asks a reader to act on them」。方法的程式 digest、runtime identity、每個 item 的 signals 與證據檔不在內容裡，平台留在 Processing Result（內容規格 §3.1、§3.3） |
 
 每種格式都一樣的：
@@ -1279,14 +1279,23 @@ owner abandons the write」。`Confirmation.time_left()` 在呼叫的當下算�
   1 毫秒時改成 rollback（PostgreSQL 把 0 當作不限時）；COMMIT 之前再讀一次剩下的時間，小於一個比最慢的 commit 還長的
   餘裕就 rollback，因為文件沒說這個設定限制 COMMIT。儲存的 client 端逾時不會中止伺服器上的寫入時，門檻
   不能是 1 秒：剩下的時間小於一個比最慢的寫入還長的餘裕，就不寫。
-- **儲存的寫入要在它的 Temporal activity attempt 裡結束。** attempt 逾時時，執行緒裡的寫入不會停下，
-  Temporal 的重試和它同時跑。所以 activity 的 `start_to_close_timeout` 要長過**最後一次** `confirm` 之前的
-  工作（`per_resource.py` 是兩次生成）加上登記的 `write_window_s`：window 還開著的 token 再問一次會得到
-  `write` 與剩下的時間，重試可以寫入、回報 `done`，`done` 結束 window，移除就能進來，而第一個 attempt 的
-  寫入仍在它自己的期限內，之後才落地。從最後一次 `confirm` 算，是因為 window 結束之後的第二次 `confirm`
-  會開新的 window。範例設的是 `IndexRun.step` 300 秒、
-  `WikiRun.step` 1800 秒；`write_window_s` 建議 60 秒、最多 300 秒，登記 300 秒時 `per_document.py` 的
-  `step` 不夠，要加大。
+- **重試不早於上一個 attempt 結束後的一個 write window。** attempt 結束時（逾時，或 worker 關閉時被 cancel），
+  執行緒裡的寫入不會停下，Temporal 的重試可以和它同時跑。儲存自己執行的期限（上一點）只保證舊的寫入不晚於它的
+  期限落地，不保證它落在重試之前：window 還開著的 token 再問一次會得到 `write` 與剩下的時間（§7.4 Confirmations
+  「with the time left and without extending the window」），重試可以寫入、回報 `done`，`done` 結束 window，移除或
+  下一版就能進來，而第一個 attempt 的寫入仍在它自己的期限內，之後才落地。所以兩個範例讓寫入、生成與移除的
+  activity 失敗後等 `retry_after` 才重試（`RetryPolicy` 的 `initial_interval`，`backoff_coefficient` 1：第三次
+  和第二次等一樣久）：預設 70 秒，是登記的 `write_window_s`（建議 60 秒）加 10 秒。到那時上一個 attempt 開過的
+  window 都已經結束，`seq` 與 generation 不變時，重試的 `confirm` 得到的是新的 window（§7.4「A token that asks
+  again after its window has ended is judged as any token is: `write`, with a new window」）。10 秒裡有 5 秒是 worker
+  自己在 activity 逾時後才 cancel 它的延遲，那之前它還可能送出 `confirm`。登記的 window 比 60 秒長的，`retry_after`
+  跟著加大（最長 300 秒的 window 是 310 秒）。它擋不住的一種：Temporal 已經放棄那個 attempt 之後，舊的那一次仍然
+  `confirm`。這只發生在 worker 連不到 Temporal、卻還連得到平台與儲存而一直做下去時，多久會自己停下來沒有確立
+  （[`docs/validation/510/DESIGN.md`](../validation/510/DESIGN.md) §11.5）。event loop 被擋住的 worker 不是這一種：
+  它送不出 heartbeat，worker 自己的計時器在 heartbeat timeout 之後約 5 秒 cancel 那一步（設計筆記 §11.2
+  T5），落在 10 秒的餘裕之內（推論；情境 35 的 log 看得到那次 cancel，沒有記下時刻）。#630 之前這一條是「`step` 要長過最後一次
+  `confirm` 之前的工作加上 window」，只擋得住逾時那一條路；現在 `step`（`IndexRun.step` 300 秒、`WikiRun.step`
+  1800 秒）只要長過整個 activity。
   這是 Temporal 的形式。不用 Temporal 時是同一件事：呼叫端的逾時或取消（例如 asyncio 的 timeout）不會停下
   已經送進儲存的寫入，「a write the owner gave up on may still land」（§7.4 Reports），所以期限由儲存自己
   執行（上一點），不靠呼叫端的逾時。
@@ -1420,7 +1429,7 @@ cause 記進 history；丟的是別的例外時（例如記 log 失敗），temp
 package import：`without_message` 只留類別名稱，出錯的位置只記在自己的 log 裡（經過 temporalio 的
 `activity.logger`，在 activity 裡它在行尾加上 activity 的識別；這行記在 `temporalio.activity` 這個 logger，把它的
 level 調到 WARNING 以上就看不到這行），`run_in_thread` 在 thread 裡呼叫，失敗時經過
-`without_message`。`per_document.py` 的儲存與 `embed` 經過 `run_in_thread`，兩個讀取經過它自己的
+`without_message`；`beating` 讓 activity 在跑的時候定時送 heartbeat（#630，〈上線須知〉第 2 點）。`per_document.py` 的儲存與 `embed` 經過 `run_in_thread`，兩個讀取經過它自己的
 `read_platform`（下面〈一份文件一筆〉）；`per_resource.py` 的 `wiki.held`、`render`（生成的兩次與移除的那次）、
 `summarize`、`wiki.publish` 與 `wiki.remove` 經過 `run_in_thread`，讀內容時它自己接住 `PlatformError`、照原因
 回報（下面〈以 Resource 為單位、湊批後生成多頁〉），其他例外經過 `without_message`。
@@ -1527,8 +1536,10 @@ workflow 的輸入。到 `WikiRun.max_waiting`（預設 500）份時，最舊的
 （下一段）；原型在 1,000 時批的中位數是 2 份，帶過去 448,652 bytes。
 
 **接續的輸入有多大。** 每份等著的文件，接續的輸入帶它的 token（221 個字元）、`uid`、`canonical_revision_id`、
-排隊的時刻與 `resource_id`：約 400 bytes 加上 `resource_id` 寫成 JSON 的長度。`resource_id` 是 Source 的識別
-（percent-encoded）、`/` 與 Source 自己的 key，key 最長 200 個字元；temporalio 的 JSON converter 把非 ASCII
+排隊的時刻與 `resource_id`：約 400 bytes 加上 `resource_id` 寫成 JSON 的長度。`resource_id` 在 projection 這一側是
+`<Source id>/<key>`；照字元規則登記的 key 與 Source id 只含英文字母、數字、`-` 與 `_`（暫定，等 #86），
+這樣的 `resource_id` 只有一個 `/`；key 最長 200 個字元。下面非 ASCII 的數字與調低 `max_waiting` 的建議，
+只適用於字元規則之前登記、含非 ASCII 字元的 key：temporalio 的 JSON converter 把非 ASCII
 的字元寫成 `\uXXXX`，一個字 6 bytes，Basic Multilingual Plane 以外的字是一對 surrogate，12 bytes。`max_waiting`
 500 時最多帶 499 份；key 200 個字元時：ASCII 300,541 bytes（293.5 KiB），中日韓文字 799,541 bytes（780.8
 KiB），BMP 以外的字 1,398,341 bytes（1.33 MiB）
@@ -1540,7 +1551,8 @@ key 長而且不是 ASCII 的團隊把 `max_waiting` 調低。這個 400 用的�
 **接續之前：等正在進行的變更結束。** 決定接續之後，迴圈不再開始生成，也不再做完整的 `take`，等正在進行的變更
 都結束才 continue-as-new，下一個 run 只帶著湊批中的文件（識別與排隊的時刻）。這段時間看最慢的那個變更：儲存照常回應時是
 幾秒（下表「兩次拉之間最長」包含這段等待）；儲存掛住時，一個變更最長是三次嘗試、每次 `step`（範例 1800 秒），
-加上嘗試之間的間隔，再加上 `give_up` 自己最多三次 `step`，排在同一個 Resource 前一個變更後面的還要加上前一個。
+加上嘗試之間的間隔（`retry_after`，範例 70 秒，兩次），再加上 `give_up` 自己最多三次 `step`，排在同一個 Resource
+前一個變更後面的還要加上前一個。
 生成還在跑的時候，迴圈每 `removal_poll` 秒只拿移除、立刻開始，和空位全滿時一樣，所以這段時間到的移除最多多等
 `removal_poll`。兩段停頓（空位全滿、接續之前）裡仍然要等的有五種，每一種等到刪除被記下起 10 分鐘還沒完成時，
 Source 的刪除請求就顯示 `DELETION_STALLED`（§5.5），平台的 gauge 也在同一條件告警：
@@ -1552,7 +1564,7 @@ Source 的刪除請求就顯示 `DELETION_STALLED`（§5.5），平台的 gauge 
 - `removals_in_flight` 全被排著的移除佔住（上一段）：不做只拿移除的 `take`，其他 Resource 的移除等空位。
 - 對著比 #476 舊的 api：只拿移除的 `take` 得到 `400`，移除照以前等空位或接續。
 
-第一種與第二種要等最慢的那個變更。`step` 不能任意縮短：它要長過兩次生成加上 write window（〈寫入的期限〉）。
+第一種與第二種要等最慢的那個變更。`step` 不能任意縮短：它要長過整個 activity（兩次生成與寫入）。
 所以生成要 10 分鐘以上的 owner，這些移除在最慢的那個變更還要 10 分鐘以上才結束時，Source 可能會看到
 `DELETION_STALLED`；調低 `in_flight` 或縮短 `step` 只縮短這段等待的尾巴。排著的移除每 `removal_poll` 秒送一次
 `working`（`still_removing` 這個 activity，一次送全部排著的），讓它的交付不過期、不被再交一次而拿兩次，也不算
@@ -1630,6 +1642,21 @@ with no report ends and counts as a failure in a row」，§7.4 Silence），也
 舊的輸入照樣解得開；但迴圈多了計時器與 activity，舊的 history 在新程式上重播不一致，所以同樣二選一：結束舊的
 execution 再啟動新的，或把新的等待放在 `workflow.patched` 後面。`take_removals` 只試一次、失敗當作沒拿到，所以
 新的 worker 先於平台的 #476 上線也能跑：只拿移除的 `take` 得到 `400`，移除照以前的方式等（規格 §13）。
+
+#630 再改一次：`WikiRun` 與 `IndexRun` 各多了 `beat`（heartbeat timeout，預設 60 秒）與 `retry_after`（寫入、生成與移除
+失敗後多久重試，預設 70 秒）；逾時是 `step` 的 activity 都加了 `@beating`（`failures.py`）；多了一個檔
+[`examples/worker.py`](../../examples/worker.py)，是 worker 的進入點。新欄位都有預設值，舊的輸入照樣解得開。照抄過範例的
+workflow 要改兩處：逾時是 `step` 的每一個 activity 呼叫加 `heartbeat_timeout=beat`（沒有它，`@beating` 什麼都不送）；
+只有寫入、生成與移除的 `retry_policy` 換成 `RetryPolicy(initial_interval=retry_after, backoff_coefficient=1,
+maximum_attempts=3)`，`take` 與 `give_up` 不換。這次改的是 activity 的選項，不是 workflow 排它們的順序：範例的測試讓
+`IndexDocuments` 與 `GenerateWiki` 各照 #630 之前的排法跑一次、錄下 history（經 `_step` 排的那一步沒有 heartbeat timeout、
+用 Temporal 預設的重試；`take` 已經是新的排法，沒有 `give_up`），在新的 workflow 上重播一致，所以不必結束舊的 execution，
+也不必用 `workflow.patched`。你的 workflow 和範例不同，部署之前都用 `Replayer` 重播自己的 history。舊的 execution 已經
+排出去、還在跑的 activity 照舊的選項跑完（沒有 heartbeat timeout 的 activity，`beating` 不送 heartbeat）。
+
+滾動部署時新舊兩版的 worker 同時在跑（推論，沒有量）：新程式的 workflow task 排出一個帶 heartbeat timeout 的 activity，
+可能被還是舊程式（沒有 `@beating`）的 worker 拿到；它不送 heartbeat，比 `beat` 長的 activity 就逾時，用掉三次嘗試的
+一次。所以 activity 的程式（`@beating`）先部署，或和設 heartbeat timeout 的 workflow 程式同時部署。
 
 **量自己的 run。** `fetch_history` 一個 run 一個 run 地讀：一個 run 的最後一個事件是
 `workflow_execution_continued_as_new_event_attributes` 時，它的 `new_execution_run_id` 是下一個 run。pending 的
@@ -2104,9 +2131,87 @@ def platform(clock: Clock) -> FakePlatform:
   交付在 keep end 結束（本項最後）。太大：一份交付遺失（worker 當掉、`take` 的答案遺失）時，要等
   `wait_s` 再加一個重試間隔才再交；這段時間那一列是 `waiting`，不顯示 stall；每次都沉默的文件，最快也要
   `max_failed_reports` × `wait_s` 再加重試間隔才停止（〈失敗的上限〉，#507）。跑在 Temporal 上的 owner，worker 當掉時先由
-  Temporal 重試那個 activity，平台的再交是後備（B4，〈一段話說完〉）。處理本來就長的：`wait_s` 要涵蓋排隊加最長的
+  Temporal 重試那個 activity，平台的再交是後備（B4，〈一段話說完〉）；要等多久、哪一個先發生，見下一項。處理本來就長的：`wait_s` 要涵蓋排隊加最長的
   一輪，因為 keep end 是第一次保留的時刻加上 `wait_s`，`working` 延不過它（〈處理期間出了新版：保留的交付〉）；`wait_s` 比這短、靠 `working` 撐著的，新版一來，手上的工作在 keep end 就結束。`working` 仍然用來
   顯示進度、讓交付不過期：沒有保留時總延長沒有上限，一份交付超過 24 小時平台告警（§7.4 Still working）。
+- **worker 停掉之後，恢復要等多久：看它怎麼停，由 `beat`、`retry_after`、`step` 與 pod 的寬限時間決定，和 `wait_s` 無關。**
+  Temporal 重試被停掉的那個 activity，從頭做一次；平台的再交是後備（B4）。端到端流程把範例 owner 的 worker 行程停掉、
+  由另一個行程接手（[`docs/validation/510`](../validation/510/README.md) 的情境 19 到 35）。量到的（2026-12-16，本機，登記 `wait_s` 120、
+  `write_window_s` 75；驅動程式給 `beat` 10 秒、`retry_after` 85 秒（75 加 10）、`step` 300 秒；停的時候那個 activity 從它的第一個
+  呼叫起跑了逐篇的 0.01 到 0.03 秒、湊批的約 1.2 秒（1.23 到 1.26），範例的替身重做一次 0.01 到 0.11 秒（attempt 2 的第一個呼叫到
+  `done` 的回答）；[`docs/validation/510/DESIGN.md`](../validation/510/DESIGN.md) §11.12）：
+
+  | 停法 | Temporal 何時重試 | 決定它的 | 範例的預設值（推論） | 本機量到的 |
+  |---|---|---|---|---|
+  | 行程被砍：OOM、`SIGKILL`、節點消失；`SIGTERM` 沒有接、行程又不是容器的 PID 1（它直接結束，結束碼 −15） | Temporal 收到的最後一次 heartbeat 之後 `beat`，再等 `retry_after` | `beat`、`retry_after` | 停掉之後 82 到 130 秒：送到 Temporal 的 heartbeat 每 0.8 個 `beat`（48 秒）一次，最後一次最多早停掉 48 秒 | activity 開始後 95.00 到 95.01 秒（最後一次 heartbeat 是開始時那一次；`SIGKILL` 與沒接的 `SIGTERM` 相同） |
+  | 同上，activity 沒有 heartbeat | activity 開始後 `step`，再等 Temporal 的重試間隔 | `step` | `step`（300 秒、1800 秒）加 `retry_after` | #630 之前的範例（Temporal 的重試間隔 1 秒）：開始後 `step` 加 1.01 秒（`step` 95、95、170、125 秒） |
+  | `SIGTERM` 接到 `Worker.shutdown()`（下面的 `serve`），activity 停在 `await` 上 | `SIGTERM` 之後 `retry_after`，有沒有 heartbeat 都一樣 | `retry_after` | 70 秒 | 85.00 到 85.01 秒；行程 0.03 到 0.07 秒後自己結束 |
+  | 同上，thread 裡的工作停不下來 | 同上 | `retry_after`；舊的行程留到 pod 的寬限時間結束、被 `SIGKILL` | 70 秒；舊的 pod 最多多留一個寬限時間（預設 30 秒） | 85.00 到 85.01 秒；行程不會自己結束，驅動程式 10 秒後送 `SIGKILL` |
+  | 行程活著，Temporal 卻收不到它的 heartbeat（連不到 Temporal、event loop 被擋住） | 同第一列。event loop 被擋住時，worker 自己在 heartbeat timeout 之後約 5 秒 cancel 那一步（T5，推論）；連不到 Temporal 卻連得到平台與儲存時，舊的那一次可能繼續做，在 Temporal 放棄它之後還 `confirm`（〈寫入的期限〉擋不住的那一種） | `beat`、`retry_after` | 同第一列 | 開始後 95.01 秒；舊的寫入在 30.0 秒、它自己的 window 裡落地，重試在那之後、window 也結束之後才 `confirm`，得到新的 window |
+  | 容器裡的 PID 1 沒有接 `SIGTERM` | 推論，**沒有量**：寬限時間結束被 `SIGKILL` 之後，同第一列 | pod 的寬限時間、`beat`、`retry_after` | 30 秒後被砍，再 82 到 130 秒 | 沒有量 |
+
+  表裡的「再等 `retry_after`」與下面的「用掉三次嘗試的一次」只對寫入、生成與移除成立（經 `_step` 排的那一步）：`take` 用
+  Temporal 預設的重試（第一次等 1 秒、之後每次加倍、次數不限），`give_up` 試三次、用預設的間隔。
+
+  最後一列的推論：`pid_namespaces(7)`「Only signals for which the "init" process has established a signal handler can be
+  sent to the "init" process by other members of the PID namespace.」講的是同一個 namespace 裡送的；容器的 runtime 在上層的
+  namespace，從那裡送的也一樣，只有「SIGKILL or SIGSTOP are treated exceptionally: these signals are forcibly delivered
+  when sent from an ancestor PID namespace.」Kubernetes 停 pod 時「The kubelet triggers the container runtime to send a
+  TERM signal to process 1 inside each container.」，寬限時間（預設 30 秒）之後送 `SIGKILL`
+  （[Pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/)）。所以沒有接 `SIGTERM` 的 PID 1
+  收不到它，照常做到寬限時間結束、heartbeat 也照常送，之後才被砍：寬限時間裡做得完的 activity 會做完，做不完的再等第一列那麼久
+  （設計筆記 §11.2 T12）。image 用 shell 形式的 `CMD` 時，PID 1 是 shell，worker 也收不到 `SIGTERM`（推論）。本機的子行程不是
+  PID 1，量不到。
+
+  重試等的那段時間裡 `wait_s`（`confirm` 之後是 write window）先到的話，交付結束、算一次沒有成功的交付，Source 的那一列顯示
+  `PROGRESS_STALLED`，到重試的回報被接受才清掉；重試拿的是原來的 token，window 已經結束、`seq` 與 generation 不變時，它的
+  `confirm` 得到新的 window（§7.4 Offers、Confirmations、Reports）。量到的（驅動程式的值）：停在 `confirm` 答 `write` 之後的
+  （window 75 秒比重試早）那一列從 window 結束起顯示 stall，平台多算一次到期的交付；其他的重試都在 `wait_s` 之前，沒有 stall；
+  有 heartbeat 的，每份文件只被 `take` 一次。沒有 heartbeat、被砍的那一組要等 `step`：湊批的 25、26（`per_resource.py`），
+  平台的再交比重試早，`per_resource.py` 拿了（每份 `take` 兩次），但同一個 Resource 的變更一次一個，它排在停掉的那一輪後面
+  （範例程式），恢復沒有變快，那份寫入多用掉一次交付（〈失敗的上限〉數的是交付）；逐篇的 23、24 在這次的值下（`step` 95 秒）
+  重試比再交早，每份 `take` 一次。再交先到時 `per_document.py` 不拿它：這一輪結束前它不做完整的 `take`（範例程式）；#625 在
+  2026-12-15 以 `wait_s` 60 量過一次，情境 19 的再交在砍掉後約 90 秒就可以拿，到 96 秒的重試之前沒有第二次 `take`（設計筆記
+  §10.13）。
+
+  範例的預設值下順序不一樣（推論，沒有量）。停在 `confirm` 之後的，window 一定先結束（照規則 `retry_after` 比 window 長），
+  所以一定有一次 stall 與一次沒有成功的交付。預設值（window 60、`beat` 60、`retry_after` 70）下，平台的再交（window 結束後
+  30 秒，停在 `confirm` 之後的就是停掉之後約 90 秒）可能比重試（停掉之後 82 到 130 秒）早，那時 `per_resource.py` 拿它，每份文件被 `take` 兩次，和 25、26 一樣。
+  上面「每份一次 `take`」是驅動程式的值下量到的。真的 owner 還要加上重做那個 activity 的時間。沒有量的：部署的實例；容器裡的 PID 1；worker 被網路隔開、連不到
+  Temporal 卻連得到平台與儲存（舊的那一次多久停下來沒有確立，〈寫入的期限〉）；範例的預設值 `beat` 60、`retry_after` 70
+  （表裡那一欄是從量到的關係推的）。
+
+  兩件事是本文的建議，不是規格的要求，理由是上表的差距（幾十秒對一個 `step`）與每一次重新部署都送 `SIGTERM`：
+
+  - **長的 activity 送 heartbeat。** 範例逾時是 `step` 的 activity 都加了 `@beating`（`failures.py`），heartbeat timeout 是
+    workflow 的輸入 `beat`（預設 60 秒）。heartbeat 只證明行程與 event loop 活著，不帶 details；會擋住 event loop 的工作放在
+    thread 裡（`run_in_thread`），否則 heartbeat 跟著停，還活著的 activity 被重試；卡在 thread 裡不動的工作仍由 `step` 結束。
+  - **worker 的進入點把 `SIGTERM` 接到 `Worker.shutdown()`。** `temporalio` 不裝 signal handler。範例的進入點是
+    [`examples/worker.py`](../../examples/worker.py)：
+
+```python
+async def serve(worker: Worker) -> None:
+    """Runs `worker` until the process gets SIGTERM or SIGINT, then shuts it down."""
+    loop, stop = asyncio.get_running_loop(), asyncio.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    try:
+        async with worker:  # leaving it shuts the worker down
+            await stop.wait()
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.remove_signal_handler(sig)
+```
+
+  呼叫它的地方：在你的 `async def main()` 裡連上 Temporal、建好 `Worker` 之後 `await serve(worker)`，行程以 `asyncio.run(main())`
+  開始（端到端流程的 owner `tools/e2e/owner.py` 就是這樣）。關閉時被 cancel 的 activity，worker 回報成一次可以重試的失敗（type
+  `WorkerShutdown`），Temporal 照 retry policy 等 `retry_after` 重試，不等任何逾時（設計筆記 §11.2 T9）。**worker 每停一次，
+  用掉那一步（寫入、生成或移除）三次嘗試的一次**：被砍、heartbeat 逾時與正常關閉都算。範例的 `maximum_attempts` 是 3，同一個 activity 連續遇到三次（例如生成要 20 分鐘、期間重新部署三次），
+  `give_up` 回報 `STEP_FAILED`，平台照失敗的間隔再交。範例的進入點不設兩樣東西，這裡說明它們的作用：
+  `Worker` 的 `graceful_shutdown_timeout`（SDK 的預設是 0，關閉一開始就 cancel）設成 G 秒，是「再給執行中的 activity G 秒做完，
+  做不完才 cancel」，只對剩下不到 G 秒的 activity 有用，G 要小於 pod 的寬限時間。關閉之後呼叫 `os._exit` 是不等 thread 就結束
+  行程：不呼叫時，Python 結束前等 thread 裡的工作做完，行程留到它做完或寬限時間結束（上表第四列）；這不影響恢復時間
+  （失敗在 cancel 的當下就回報了），只影響舊的 pod 多久消失。
 - **`removal_wait_s`**：移除也是先 `confirm` 再動儲存（§7.4 Confirmations「Before every write to its own store,
   a removal included」），讓文件查不到的工作（刪掉或標記）在 write window 裡做（下一項）。所以 `removal_wait_s` 量的是從 `take`
   到那份移除的 `confirm` 最長多久（排隊、和寫入一起湊批）。範例的移除排在同一個 Resource 正在跑的生成後面時，每
@@ -2124,7 +2229,8 @@ def platform(clock: Clock) -> FakePlatform:
   Silence）。每次都寫不完的文件永遠不會被 serve，到 `max_failed_reports` 次交付時平台停止交付它（#507）。太大：window 開著時，那份文件的移除也不交給任何人（§7.4「a
   removal waits at most one window behind a write in progress」），所以一個刪除最多多等一個 window，算在 10 分鐘
   裡；`confirm` 之後的 worker 當掉時，紀錄要等 window 結束、再加一個重試間隔才再交（§7.4 Silence）。Temporal
-  activity 的 `start_to_close_timeout` 要長過最後一次 `confirm` 之前的工作加上 `write_window_s`（〈寫入的期限〉）。
+  的重試間隔（範例的 `retry_after`）至少是 `write_window_s` 加 10 秒（〈寫入的期限〉），所以 window 登記得越長，
+  每一次重試等得越久。
 - **`max_failed_reports`**：多少次沒有成功的交付之後你寧可讓 Source 看到 `failed`，也不要再重跑。太小：一個暫時
   的失敗（下游短暫停機、變動頻繁的 Resource 的 `RUN_CHANGED`、worker 重啟）就讓 Source 看到 request `failed`，要
   你宣告 Reset 才會再交。太大：一份永遠失敗的文件重跑更多次，花費更多；第 7 次之後每次間隔 1 小時。沉默也算
@@ -2220,7 +2326,7 @@ write」）。
 |---|---|---|
 | 1 | 用你的憑證讀 summary（下面的 `curl`，或 `get_summary()`）：`200`，`registration` 等於你交的三個值，加上生效的 `max_failed_reports`（沒寫時是 8）；新的 projection 的 `owed` 與 `stopped` 都是 0 | summary 不改任何東西，回你登記的值（§7.4 Declarations）：同時驗證 `KP_PIPELINES` 的登記與 `api` 已經用新設定部署。`api` 在部署時就拒絕只登記在 `KP_PIPELINES` 的 projection（§7.4），所以這項通過時，`/read/v1/` 也對你的憑證開著。summary 不回 projection 的名稱：名稱到第 6 步 `set-profile` 接受它時才確認。`401`：沒登記或 digest 寫錯；`503`：平台資料庫沒有回應，或有還沒套用的 restore |
 | 2 | 儲存是空的；已經有 handoff 之前的內容（包括換名稱之前的儲存）就先清空 | 紀錄從「從沒持有」開始，平台不會為那些文件交出移除，刪除也不等它們。這是平台今天的做法（reference projection 在它的切換時這樣做，規格 §13） |
-| 3 | 量過第 2 點的數字：`wait_s` 涵蓋排隊加最長的一輪；送 `working` 的，送得比 `wait_s` 密；一次寫入與一次移除對儲存的工作都放得進 `write_window_s`；activity 的逾時涵蓋 `write_window_s` | 第 2 點；〈寫入的期限〉 |
+| 3 | 量過第 2 點的數字：`wait_s` 涵蓋排隊加最長的一輪；送 `working` 的，送得比 `wait_s` 密；一次寫入與一次移除對儲存的工作都放得進 `write_window_s`；Temporal 的重試間隔（範例的 `retry_after`）至少是 `write_window_s` 加 10 秒（〈寫入的期限〉） | 第 2 點；〈寫入的期限〉 |
 | 4 | 拉取的迴圈已經在跑，才請平台團隊把你加進 Knowledge Profile；平台團隊先和那個 Source 的 owner 說好 | 上一段；加進去之後有欠的工作而 15 分鐘沒有 `take`（只拿移除的也算），平台告警（§7.4 Silence） |
 | 5 | 用 `FakePlatform` 跑過自己的 workflow；上表右欄的項目在真的實例上再驗 | 上表 |
 

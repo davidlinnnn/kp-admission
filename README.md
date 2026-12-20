@@ -5,6 +5,8 @@ Knowledge Platform 的 admission：平台 API（`api`）、dispatcher、CronJob 
 `SOURCE.md`。現場改了程式或文件，當天帶回來源的 repo，否則下一次發布會蓋掉它；發布不動產物 repo 裡公司的 CI 設定檔
 （公司的 pipeline 再拉一次時會不會蓋掉它，在現場清單）。
 
+用 coding agent（Claude Code、opencode）在這個 repo 工作時，agent 的規則在 `AGENTS.md`（`CLAUDE.md` 只匯入它）。
+
 三個 repo 一起用；三個 `SOURCE.md` 應該記著同一個來源 commit：
 
 | repo | 內容 | 入口 |
@@ -34,6 +36,8 @@ scripts/check          # ruff check、ruff format --check、docs/validation 的 
 docker build --platform linux/amd64 -t kp-admission:<timestamp> .
 ```
 
+- `--platform` 要是節點的 CPU 架構：`kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'` 印出
+  `amd64` 時是 `linux/amd64`，`arm64` 時是 `linux/arm64`。
 - 建置參數（預設都是公開的來源）：`--build-arg PYTHON_IMAGE=...`（Debian 上的 Python 3.12）、`UV_IMAGE=...`、
   `PYPI_URL=...`（PyPI 的鏡像）。lock 裡的套件照 sha256 裝；把專案本身裝進去的 hatchling 從 `PYPI_URL` 取最新版。
   image 以 uid 10001 執行，只帶 `src/`：`tools/`、`examples/`、`tests/` 不在 image 裡。
@@ -89,9 +93,8 @@ image 的 `PATH` 上有 `kp-admission`、`kp-reference-projection`、`kp-referen
 | `deploy/knowledge-platform`、`deploy/knowledge-platform/values.yaml`、`deploy/pilot-values.example.yaml`、`deploy/check-config` | `knowledge-platform-chart` |
 | `src/kp_canonicalization/ports/object_store.py` | `kp-canonicalization` |
 | `docs/validation/184/storage_probe.py`、`tests/ports/test_object_store_contract.py` | `kp-canonicalization` |
-| `docs/design/knowledge-platform-canonical-content-spec.md`（owner 指南與 `docs/api/source-api.md` 也連到它） | `kp-canonicalization` |
 | `docs/validation/510/README.md` 自己連的 `DESIGN.md`、`real.py`、`evidence-*.json` | 不在任何一個 repo |
-| 其他的 ADR（`docs/adr/`）、研究（`docs/research/`）、設計筆記與驗證紀錄（`docs/validation/` 的其他檔） | 不在任何一個 repo |
+| 研究（`docs/research/`）、設計筆記與驗證紀錄（`docs/validation/` 的其他檔） | 不在任何一個 repo |
 | `docs/validation/510/README.md`「本機怎麼跑」的 `tools.e2e.up` 與 `scripts/heavy-lock` | `tools/e2e/up.py` 不在任何一個 repo（它同時啟動兩個 unit）；`scripts/heavy-lock` 在 `kp-canonicalization`。部署的實例用同一頁的「對已部署的實例怎麼跑」 |
 
 ## 部署後怎麼測
@@ -109,11 +112,18 @@ image 的 `PATH` 上有 `kp-admission`、`kp-reference-projection`、`kp-referen
 | 端到端（Source 加兩個 owner，PDF 與 Markdown，情境 1 到 15 與對照組；情境 16 要一把有 `read` 的憑證，選用） | `docs/validation/510/README.md` 的「對已部署的實例怎麼跑」：驅動程式在哪裡跑、要連到什麼、要登記的值與 `CONFIG.json` 的例子。只在測試環境跑得了，PROD 怎麼驗收見那一節的「只在測試環境」 |
 
 **查詢端點。** chart 只給它 ClusterIP 的 Service `<release>-projection-query`（`http` port，預設 8080），所以 `<query>`
-要從叢集網路裡連，或經 port-forward（部署文件第 5 節「開始前先問」）。token 是 `referenceProjection.queryUsers` 裡某個 SHA-256 的原文：
+要從叢集網路裡連，或經 port-forward（部署文件第 5 節「開始前先問」）。token 是 `referenceProjection.queryUsers` 裡某個 SHA-256 的原文，
+放在 shell 變數 `QUERY_TOKEN`：先單獨執行下面這一行，貼上 token、按 Enter，值不顯示，也不進 shell 的歷史。
+
+```sh
+read -rs QUERY_TOKEN
+```
+
+它經 stdin 交給 curl（`-H @-`，curl 7.55.0 起），不出現在任何 process 的參數裡：`printf` 是 shell 的內建指令。
 
 ```sh
 curl -fsS http://<query>/healthz
-curl -fsS -X POST http://<query>/v1/entries:search -H "authorization: Bearer $QUERY_TOKEN" \
+printf 'authorization: Bearer %s\n' "$QUERY_TOKEN" | curl -fsS -X POST http://<query>/v1/entries:search -H @- \
   -H 'content-type: application/json' -d '{"query": "<文件裡的一個詞>", "limit": 10}'
 ```
 
@@ -146,11 +156,11 @@ temporal operator search-attribute list --address <temporal.address> --namespace
 
 **worker 的回報 token。** 採用的測試 workflow 與每個 request 的狀態回報都用它（`workers.reportToken`，它的 SHA-256 登記在
 `pipelines` 的 canonical processing 那一項）。`/report/` 不必經過 ingress，從叢集網路裡或經 port-forward 打 Service
-`<release>-api`。`chk_` 開頭的 request ID 是採用的測試 workflow 的，平台不記錄它，所以這個呼叫什麼都不改：
+`<release>-api`。`chk_` 開頭的 request ID 是採用的測試 workflow 的，平台不記錄它，所以這個呼叫什麼都不改。原文放在 shell 變數 `REPORT_TOKEN`，和上面的查詢一樣：先單獨執行 `read -rs REPORT_TOKEN`、貼上、按 Enter，再經 stdin 交給 curl：
 
 ```sh
-curl -sS -o /dev/null -w '%{http_code}\n' -X POST "http://<api>/report/v1/requests/chk_onsite/status-reports" \
-  -H "authorization: Bearer $REPORT_TOKEN" -H 'content-type: application/json' \
+printf 'authorization: Bearer %s\n' "$REPORT_TOKEN" | curl -sS -o /dev/null -w '%{http_code}\n' \
+  -X POST "http://<api>/report/v1/requests/chk_onsite/status-reports" -H @- -H 'content-type: application/json' \
   -d '{"request_id": "chk_onsite", "attempt_id": "onsite", "seq": 1, "stages_version": "onsite", "stage": "prepare", "state": "running", "progress": null, "message": "", "method_version": "onsite", "manifest_ref": null, "observed_at": "2026-01-01T00:00:00Z", "error": null}'
 ```
 
@@ -173,9 +183,10 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "http://<api>/report/v1/reques
 | base image 的來源：Debian 上的 Python 3.12，與 uv 的 image | `PYTHON_IMAGE`、`UV_IMAGE` | Docker Hub 的 `python:3.12-slim-bookworm`、`ghcr.io/astral-sh/uv:0.11.14` |
 | Python 套件的來源：PyPI 與 PyTorch CPU 版的鏡像 | `PYPI_URL`、`TORCH_URL`（只有 worker） | `pypi.org`、`download.pytorch.org/whl/cpu` |
 | Debian 套件的來源 | worker 的 image 用 apt 裝 `libgl1`、`libglib2.0-0`、`libxcb1`。`DEBIAN_URL`、`DEBIAN_SECURITY_URL` 是 `deb.debian.org/debian` 與 `deb.debian.org/debian-security` 的鏡像，各換掉 base image 的 `debian.sources` 裡那一行。給了任一個時，apt 讀不到任何一個來源就建置失敗（`apt-get update --error-on=any`；不給時照 base image 的預設，連不到的來源只印警告）。網址不能含 `&`、`|` 或反斜線；它留在 image 的 sources 檔與建置紀錄裡，不能帶帳密。鏡像的 TLS 憑證與套件簽章怎麼驗，在現場確認 | 不給：base image 本來的來源，`deb.debian.org` |
-| 節點的 CPU 架構 | `--platform`；公司機器是 Ubuntu VM，多半是 `linux/amd64`，用 `uname -m` 或 `kubectl get nodes -o wide` 確認 | `linux/amd64` 與 `linux/arm64` 都建過 |
+| 節點的 CPU 架構 | `--platform`；怎麼確認在「建置、檢查與測試」的 build 指令旁邊 | `linux/amd64` 與 `linux/arm64` 都建過 |
 | 公司 CI 的建置工具 | Dockerfile 只用一般的寫法；`--platform` 是 docker 的參數，其他工具有各自的寫法 | Docker 29 與 BuildKit |
 | 一個 repo 能不能出 image 再加 wheel | 不行的話，`kp-sdk` 的 wheel 在開發機建好，手動交給 owner 團隊 | |
+| pipeline 照 tag 拉時，tag 會不會跟著進內部的 GitLab | 會的話，`git describe --tags --exact-match` 認得出手上是哪一版；不會的話看 `SOURCE.md` 記的來源 commit（部署文件「release 怎麼認」） | |
 | pipeline 再拉一次時，公司加的 CI 設定檔會不會被蓋掉 | 會的話，GitLab 可以把 CI 設定檔指到另一個 project | |
 | 公司的 CI 設定檔的路徑（放在內部拉進來的那一份） | 拆分時 `--ci-file` 的值 | `.gitlab-ci.yml` |
 | 公司的 CI 有沒有保留建置快取 | 有的話，只改程式碼的發布只多一層約 1.6 MB；每次從零建的話，套件與權重那兩層也可能換新 | |

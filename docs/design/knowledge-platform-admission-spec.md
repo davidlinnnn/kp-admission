@@ -60,12 +60,12 @@ these fields:
 
 | Field | Meaning |
 |---|---|
-| `source_id` | Readable fixed string, unique per tenant; given to the application with its credential |
+| `source_id` | Readable fixed string, unique per tenant, of ASCII letters, digits, `-` and `_` (provisional until #86, which may widen it; no maximum length yet); given to the application with its credential; a `source_id` outside this rule, in `KP_CREDENTIALS` or `KP_SOURCES`, makes `api` and `check-config` exit 2 |
 | `tenant_id` | Stored on every admission record |
 | credentials | Each belongs to exactly one Source and holds one or more of `submit`, `manage_relations` and `read` (§5.9) |
 | `projections` | The Knowledge Profile: required Projection Types for readiness |
 | `ordering` | `source_version` (default) or `arrival` (§6.3) |
-| `default_resource_id` | Optional; one of the Source's own Resource keys (§5.1) |
+| `default_resource_id` | Optional; one of the Source's own Resource keys (§5.1), within the key rule of §4; one outside it makes `api` and `check-config` exit 2 |
 | quota overrides | Optional overrides of §11; from the pilot release an override may only raise a limit (§4) |
 
 Requests never carry a tenant or Source; both come from the credential.
@@ -80,7 +80,7 @@ Logical records; the physical schema is I1's.
 | `batch_item` | `batch_id`, `index`, `document_id`, `document_uid`, `status`, `request_id`, `source_revision_id`, `error`, the item as declared (files with lowercase `sha256` and each `media_type` in its matching form, §6.1 rule 2; catalog fields, the Resource's full identifier, whether the document is new, and each carried-over file's `custody_ref`; an item rejected for a value `text` or `jsonb` cannot hold is recorded without the fields that hold one, and one rejected for its `metadata` for any reason without its `metadata`, #455), the placement decisions at declaration and at finalization (`decision_id`, `evaluated_at`, a deny's `reason`) | §5.1 statuses. A file to upload is one not carried over |
 | `document` | `document_uid`, `source_id`, `document_id`, `resource_id`, `title`, `source_url`, `metadata`, `deleted_at`, `delete_request_id`, `latest_source_revision_id`, `created_at`, the current Canonical Revision (`current_source_revision_id`, `current_canonical_revision_id`; the two values selection compares, `current_source_revision_sequence` and `current_adoption_sequence`; and `current_adopted_version`, the version that made it), `acceptance_version`, `readiness` (the value last recorded, §7.4 Readiness changes) and `readiness_since` (its `since`, §5.6) | Unique (`source_id`, `document_id`) among documents not deleted. The latest Source Revision of §6.3 and §6.4 is the one finalization created last. The current Canonical Revision is Canonical Acceptance's (below) |
 | `source_revision` | `source_revision_id`, `document_uid`, `source_version`, `sequence` (1, 2, … per document in finalization order, unique per document), `files` (`path` → `custody_ref` (§10), `sha256`, `size`, `media_type`, `role`), `outcome` (`pending`, `accepted`, `rejected`, `failed`), `created_at` (when finalization created it; §6.4 leaves it, §5.9) | One per change of content from the latest Source Revision (§6.3). Under `ordering: source_version`, its `source_version` is the highest submitted while it is the latest (§6.4) |
-| `request` | `request_id`, `kind` (`process`, `delete`), `document_uid`, `source_revision_id`, `state`, `initiator` (`source`, `operator`, `platform`), `retry_of`, `batch_id`, `priority`, `adopted_version`, `adoption_sequence`, `trace_id`, timestamps, `error`, `attempt_id` (the current attempt, §7.3), `last_report` and `reported_at` (the current attempt's last report taken, and when); from ADR-0017, built for a `process` request (#332): `final_state` and `final_at` (the state a Source is shown once it is final, and when: the response's `state` and `terminal_at`; recorded for `succeeded`, `cancelled` and a success that formed no Canonical Revision, never for a stored `failed`, which is final as stored; never for a `delete` request, whose stored `state` `enforced` and `terminal_at` are its final state and when, as every image records them, #334), and `projections` (the required projections, recorded when canonical processing succeeds, or for a `delete` request when the deletion is recorded, with any other projection whose record held the Document then; their rows as recorded when the request becomes final, a `delete` request's at the judgment) (§5.5) | `request_id` equals the Temporal workflow ID. `state` and the stored `terminal_at` keep their meaning: the state canonical processing left and when it ended, which the scan's intervals read (§9). What a Source is shown derives from them (§5.5) |
+| `request` | `request_id`, `kind` (`process`, `delete`), `document_uid`, `source_revision_id`, `state`, `initiator` (`source`, `operator`, `platform`), `retry_of`, `batch_id`, `priority`, `adopted_version`, `adoption_sequence`, `trace_id`, timestamps, `error`, `attempt_id` (the current attempt, §7.3), `last_report` and `reported_at` (the current attempt's last report taken, and when); from ADR-0017, built for a `process` request (#332): `final_state` and `final_at` (the state a Source is shown once it is final, and when: the response's `state` and `terminal_at`; recorded for `succeeded`, `cancelled` and a success that formed no Canonical Revision, never for a stored `failed`, which is final as stored; never for a `delete` request, whose stored `state` `enforced` and `terminal_at` are its final state and when, as every image records them, #334), and `projections` (the required projections, recorded when canonical processing succeeds, or for a `delete` request when the deletion is recorded, with any other projection whose record held the Document then; their rows as recorded when the request becomes final, a `delete` request's at the judgment) (§5.5) | `request_id` equals the Temporal workflow ID. `state` and the stored `terminal_at` keep their meaning: the state canonical processing left and when it ended, which the scan's intervals read (§9). What a Source is shown derives from them (§5.5). `batch_id` is the batch whose declaration or finalize made the request (§6.2, §6.4), `null` for a request of the scan (§9) and for a `delete` request; it keeps that value after the batch's records are removed (§11), which happens no earlier than the request answers `404` (§5.5) |
 | `canonical_revision` | `canonical_revision_id` (`crv_` and the request id's 32 hex digits), `document_uid`, `source_revision_id`, `request_id`, `adopted_version`, `adoption_sequence`, `content_ref`, `content_sha256`, `content_size`, `accepted_at`, `purged_at` | An accepted Canonical Revision, one per request, fixed once written (ADR-0003) except for `purged_at`. `content_ref` is the candidate's `ref`, checked to be the revision's own key (§7.3). `purged_at` is set when the revision's objects are purged (#267 sets it on every revision of the Document, #269 on a replaced revision); the reads then answer `CONTENT_NOT_RETAINED` and never read `content_ref` (§5.9) |
 | `withdrawn_version` | `media_type`, `version`, `withdrawn_at` | Processing Profile versions withdrawn per main-file media type (#57 B6); written by declarative adoption (#261) |
 | `outbox` | `request_id`, `available_at`, `attempts`, `dispatched_at` | Written in the same transaction as the request |
@@ -342,6 +342,17 @@ candidate (§7.3) into the same function. In that transaction, in order:
   the pilot release; from it on a limit may be raised, never lowered, and a
   per-Source quota override may only raise it ([ruled 2026-12-10, #526](https://github.com/davidlinnnn/data-ingestion/issues/526#issuecomment-7558147781)).
   File size stays the deployment's setting.
+  One exception to the additive-only rule (ruled 2026-12-16: the characters
+  in [the handoff on #115](https://github.com/davidlinnnn/data-ingestion/issues/115#issuecomment-7768952713),
+  the exception recorded on [#635](https://github.com/davidlinnnn/data-ingestion/issues/635)):
+  `PUT /v1/resources/{key}` refuses a key that is not 1 to 200 ASCII
+  letters, digits, `-` and `_` with `400 INVALID_ARGUMENT`, the answer a
+  201-character key already gets, judged like it after authentication and
+  before the credential's permission. A key registered before the rule keeps
+  working: it is read, listed and deleted, and documents are declared into
+  it; registering it again is `400`. The character rule is provisional until
+  #86 gives the authorization service's own rule: widening it is additive,
+  narrowing it is not.
 - Authentication: the Source credential (pilot service-account token, §2).
 - Errors follow AIP-193:
 
@@ -501,7 +512,7 @@ Item `status` after declaration:
 |---|---|
 | `declared` | Waiting for upload and finalization; `uploads` lists only changed files |
 | `unchanged` | Content equals the latest Source Revision; catalog fields and metadata applied; carries the `request_id` of that revision's newest request that is not a platform refresh, when there is one (§6.4); final |
-| `queued` | Same content with a request already active, or a retry after a platform failure; carries `request_id`; final for this batch |
+| `queued` | Same content with a request already active, or a retry after a platform failure; carries `request_id`; finalize does not change it, and it is final when its request is (§5.4) |
 | `rejected` | Carries `error`; final |
 
 Later statuses: `expired` (never finalized), then for admitted items the
@@ -594,7 +605,10 @@ does not block finalization (Q10.1e).
 Item statuses follow the item's own request, in the state §5.5 shows: an item
 is `processing` until its request is final. An `unchanged` item stays
 `unchanged`; the request it names is for following (§6.4). A batch is history, not the document's current state. (Ruled on 2026-12-03,
-ADR-0017; built on 2026-12-07, #332.)
+ADR-0017; built on 2026-12-07, #332.) A batch answers `404` 30 days after it has
+ended (§11), so never before a request it made: that request is named by one of
+its `queued` items, and keeps its `batch_id` after the batch's records are
+removed (§3, §5.5). Not built: #250 builds the `404` and the removal.
 
 ### 5.5 Request: `GET /v1/requests/{request_id}`
 
@@ -874,7 +888,7 @@ Source Revision that is not a platform refresh: a Source's resend (§6.4) or the
 scan's rerun (§9). It is `null` while there is none.
 
 **A `delete` request** has the same top-level fields, with
-`source_revision_id`, `source_version`, `phase` and `retried_by` `null`:
+`source_revision_id`, `source_version`, `phase`, `retried_by` and `batch_id` `null`:
 
 ```json
 {
@@ -924,6 +938,12 @@ Other fields:
   declared, raised when a higher version of the same content is declared later
   (§6.4, `ordering: source_version` only); `null` when that item declared none,
   which only `ordering: arrival` allows.
+- `batch_id` is the batch whose declaration or finalize made the request
+  (§6.2, §6.4), `null` for a request of the scan (§9) and for a `delete`
+  request. One of that batch's `queued` items names the request, so the batch
+  answers `404` no earlier than the request (§11). The value is kept after the
+  batch's records are removed (§3). The batch's `404` and the removal are not
+  built (#250).
 - A Source sees the requests of its own Documents, platform refreshes included;
   another Source's request is `404`. A request is `404` 30 days after its
   `terminal_at` (§11): one that is not final never expires; one that ended
@@ -1569,6 +1589,18 @@ item (§11) and returns it when the item is `unchanged` for either reason (#98,
 R4 of the canonical persistence scenarios). A declaration with too few tokens is
 still `429`, as the tokens are counted before any item is decided.
 
+A Source's or operator's request `failed` with `NO_CANONICAL_REVISION` (§5.5)
+leaves its Source Revision `pending`: unless a rerun of it is active (the first
+row), the third row holds, so the same content sent again is `unchanged`, names
+that request while it is still the newest that is not a platform refresh (a
+rerun of the scan that has ended takes its place, and its own end decides), and
+costs no intake token: the declaration returns it, as after a failure that is
+not retryable. The fault is the platform's, and the scan (§9) runs the Source
+Revision again: at once when its Processing Profile version is withdrawn,
+otherwise at the next adoption. A platform refresh that forms no Canonical
+Revision is shown the same reason, but its Source Revision stays `accepted`, so
+that resend costs a token (ruled 2026-12-20, #666).
+
 A request `failed` because a required projection was stopped (§5.5,
 `PROJECTION_RETRIES_EXHAUSTED`) leaves its Source Revision `accepted`: the third
 row holds, so the same content sent again is `unchanged`, names that `failed`
@@ -1860,6 +1892,10 @@ the last one.
 **Progress** (#389). A stage reports `running` when it starts and may repeat
 it with `progress`; a repeat is taken as any report is, by its `seq`, and
 admission does not interpret `progress` (§5.5: it is for display). Canonical
+processing's `enrich` reports `running` with `progress` `null` when it starts
+(#636): it counts the items done only as the stage ends, so a count at its
+start would stay 0 while they are under way; its `succeeded` carries the items
+done, of all of them. Canonical
 processing repeats `enrich` `running` while the Document Summary's chunks
 complete, with `progress` `{"done", "total", "unit": "chunks"}` (the plan's
 chunks done, of all of them): at the first chunk that completes 600 seconds or
@@ -3363,7 +3399,7 @@ Processing side effects must be safe to repeat (the reconciler may re-dispatch).
 | Item | Value |
 |---|---|
 | Items per declaration | 50 (provisional) |
-| Intake quota per Source | Token bucket of 50 declared items, refilled at 50 per minute (provisional). A declaration takes one token per item when it commits, and returns those of the items §6.4 answers `unchanged` after a rejection or a failure that is not retryable; with too few it is `429` and `Retry-After` is when there will be enough |
+| Intake quota per Source | Token bucket of 50 declared items, refilled at 50 per minute (provisional). A declaration takes one token per item when it commits, and returns those of the items §6.4 answers `unchanged` after a rejection or a failure that is not retryable, and after `NO_CANONICAL_REVISION` but not after `PROJECTION_RETRIES_EXHAUSTED` (§6.4); with too few it is `429` and `Retry-After` is when there will be enough |
 | `document_id` | 1–256 characters, `[A-Za-z0-9-_.~:]`, case-sensitive |
 | `metadata` | ≤ 50 top-level keys, each 1–64 of `[A-Za-z0-9_.-]`; a nested key is any string. A value is any JSON value (#455, the user's ruling of 2026-12-07); at most 8 levels of arrays and objects, the `metadata` object being level 1 (ruled 2026-12-07): `{"a": [[1]]}` is 3 levels, and an empty array or object is a level; every integer (a number written with no fraction and no exponent) within a signed 64-bit integer, −2⁶³ to 2⁶³−1 (ruled 2026-12-07); a number written with a fraction or an exponent is a decimal, held as a double and not bound by this range (`9223372036854775808.0` and `1e19` are accepted, `9223372036854775808` is rejected); every number finite (no `NaN`, `Infinity` or a number beyond a double such as `1e400`). ≤ 8 KB as stored: the UTF-8 JSON text with `", "` and `": "` between members and every number written out in full, as PostgreSQL's `jsonb` writes it (`1e308` counts 309 bytes); the count is never less than the stored text. An integer of more than 4300 digits fails the whole request with `400`: the request parser's own limit, before any item rule |
 | `title` | ≤ 1024 characters (#450, the user's ruling of 2026-12-07) |
@@ -3377,7 +3413,7 @@ Processing side effects must be safe to repeat (the reconciler may re-dispatch).
 | Uploads not admitted | Removed within 2 hours after the batch is finalized or expires (*unmeasured*) |
 | `Idempotency-Key` | 24 hours |
 | Request | `404` 30 days after its `terminal_at` (§5.5); one that is not final, a request waiting for projections or an unfinished deletion included, never expires; one that ended before #332 counts from its stored `terminal_at`; a `delete` request counts from its judgment. Built for a `process` request (#332) and a `delete` request (#334) |
-| Batch | `404` 30 days after all items are final (§5.4, so a batch stays while one of its requests waits for a projection), or after expiry. The expiry itself is #250's to build |
+| Batch | `404` 30 days after it has ended; the batch's record and its items' records are removed after that, not before its upload cleanup (§6.2). A batch has ended at the later of its `finalized_at` (its `expires_at` for an expired batch, §5.1) and the moment the last request its `queued` items name became final: the `terminal_at` §5.5 shows (`final_at`, else the stored `terminal_at`, §3), which the request's own `404` counts from. While one of those requests is not final the batch has not ended, so it stays while one of its requests waits for a projection (§5.4). A `queued` item is one admitted at finalize (§6.2) or made `queued` by §6.4 at declaration or finalize, so an expired batch can hold one. An `unchanged` item does not hold its batch, even while the request it names is not final (§5.4, §6.4). A request keeps its `batch_id` after the removal (§3). Not built: #250 builds the `404` and the removal |
 | Deleted document | `404` 30 days after its deletion is judged complete (§8); a deletion not judged never expires. Built on 2026-12-08 (#334) |
 | Handoff values | Registered per projection (§7.4), provisional until #99: wait 1800 s, which is also a kept offer's keep end counted from its first keep (#520), removal wait 120 s, write window 60 s (at most 300); after a failure 30 s doubling to 1 hour, 5 minutes for a removal; stops offering a write's target after `max_failed_reports` (default 8, at most 50) offers ended without success, by a `failed` report or by silence (#479, #507); alerts at the stop (#479), at 5 failures in a row of a record not stopped, at 15 minutes without a pull while work is owed, and at one offer past 24 hours (F6, F4) |
 | Calls of the handoff | 1 to 1000 offers, tokens or items per call (§7.4); a token at most 512 characters |

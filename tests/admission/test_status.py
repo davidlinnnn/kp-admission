@@ -3,7 +3,7 @@ request and Document queries, readiness and a Document's `latest`, over the plat
 database. A fake start stands in for Temporal: it gives each dispatched request the run ID
 `run-a`, and the tests send the reports that run would."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
 import httpx
@@ -41,6 +41,15 @@ PIPELINE = Pipeline(
     start_deadline_s=1800,
     update_interval_s=1800,
 )
+# Before the run, not a fixed date (§11: gone after 30 days); once per run, so a resend repeats.
+SENT = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=10)
+
+
+def observed_at(minutes: int) -> str:
+    """A report's `observed_at`: `minutes` after SENT, in RFC 3339 as a report writes it."""
+    return (SENT + timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+
+
 REJECTED = {
     "domain": "kp-canonicalization",
     "reason": "PASSWORD_REQUIRED",
@@ -48,7 +57,7 @@ REJECTED = {
     "retryable": False,
     "metadata": {"cause": "source", "category": "source"},
     "support_ref": "temporal:req/run-a",
-    "occurred_at": "2026-11-19T08:05:00Z",
+    "occurred_at": observed_at(5),
 }
 PLATFORM = REJECTED | {
     "reason": "PLATFORM_ERROR",
@@ -108,7 +117,7 @@ def report(request_id: str, seq: int, stage: str, state: str, **fields: Any) -> 
         "message": "",
         "method_version": "paper-pdf@1",
         "manifest_ref": None,
-        "observed_at": f"2026-11-19T08:0{seq % 10}:00Z",
+        "observed_at": observed_at(seq % 10),
         "error": None,
     } | fields
 
@@ -455,6 +464,23 @@ async def test_progress_while_enrich_runs_keeps_the_attempt_from_stalling(api, c
     assert request_body["details"]["progress"] == chunks
 
 
+async def test_enrich_starting_without_a_count_shows_null_progress_not_the_pages(api, conn):
+    """#636: enrich reports `running` with no progress; the Source sees null there, not the
+    count of the stage before it."""
+    request_id = await dispatched(conn, *await document(conn))
+    pages = {"done": 7, "total": 7, "unit": "pages"}
+    parsed = report(request_id, 1, "parse", "succeeded", progress=pages)
+    assert (await send(api, parsed)).status_code == 202
+    async with api() as source:
+        before = (await source.get(f"/v1/requests/{request_id}")).json()["details"]
+    assert (await send(api, report(request_id, 2, "enrich", "running"))).status_code == 202
+    async with api() as source:
+        details = (await source.get(f"/v1/requests/{request_id}")).json()["details"]
+
+    assert (before["stage"], before["progress"]) == ("parse", pages)  # control
+    assert (details["stage"], details["progress"]) == ("enrich", None)
+
+
 async def test_a_report_without_due_at_is_stored_as_before_it_existed(api, conn):
     request_id = await dispatched(conn, *await document(conn))
     body = report(request_id, 1, "prepare", "running")
@@ -663,7 +689,7 @@ async def test_the_openapi_document_names_the_record_and_the_status(api):
     error = schemas[latest["error"]["anyOf"][0]["$ref"].rsplit("/", 1)[1]]
     assert error["additionalProperties"] is True  # a workflow's error block may carry more
     assert set(error["required"]) == {"domain", "reason", "message", "retryable"}
-    assert error["properties"]["metadata"]["additionalProperties"] is True  # any JSON value
+    assert error["properties"]["metadata"]["additionalProperties"] == {"type": "string"}
 
 
 async def test_a_list_page_costs_the_same_queries_whatever_its_size(api, conn, monkeypatch):
